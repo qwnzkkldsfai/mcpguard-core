@@ -1,0 +1,148 @@
+name: Publish Release & Official MCP Registry
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.21
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify release tag matches package version
+        run: |
+          set -euo pipefail
+          VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          TAG="v${VERSION}"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" != "${TAG}" ]]; then
+            echo "ERROR: tag '${GITHUB_REF_NAME}' != pyproject.toml '${TAG}'" >&2
+            exit 1
+          fi
+
+      - name: Install and run full verification gate
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          ruff check .
+          python -m pytest -q
+          pip install --no-deps --force-reinstall .
+          mcpguard self-check
+          mcpguard-core self-check
+          mcpguard-core probe
+
+      - name: Build and push GHCR OCI container image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          IMAGE="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker build -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
+          docker push "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:latest"
+
+      - name: Build wheel, sdist, MCPB archive, and stamp server.json SHA-256
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import _pep517
+          from pathlib import Path
+          Path("dist").mkdir(exist_ok=True)
+          print("Built wheel:", _pep517.build_wheel("dist"))
+          print("Built sdist:", _pep517.build_sdist("dist"))
+          PY
+          python -m mcpguard_core.mcpb_builder --repo-root . --output-dir dist --update-server-json server.json
+          cat server.json
+
+      - name: Validate stamped server.json via Official MCP Registry API
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          from pathlib import Path
+          req = urllib.request.Request(
+              "https://registry.modelcontextprotocol.io/v0/validate",
+              data=Path("server.json").read_bytes(),
+              headers={"Content-Type": "application/json", "User-Agent": "mcpguard-core-release/1.0"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              body = json.loads(resp.read().decode("utf-8"))
+          print("VALIDATE:", body)
+          assert resp.status == 200 and body.get("valid") is True, body
+          PY
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python -c "import json; print(json.load(open('server.json', encoding='utf-8'))['version'])")
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "MCPGuard Core ${TAG}" \
+              --notes "Zero-dependency MCP security scanner, SARIF 2.1.0 auditor, mcp.lock.json rug-pull detector, offline red-team probe suite & stdio MCP server + MCPB bundle."
+          fi
+          HTTP_CODE=$(curl -fsSIL --output /dev/null --write-out "%{http_code}" "https://github.com/qwnzkkldsfai/mcpguard-core/releases/download/${TAG}/mcpguard-core-mcp-${VERSION}.mcpb")
+          echo "MCPB_DOWNLOAD_HTTP_CODE=${HTTP_CODE}"
+          test "${HTTP_CODE}" = "200"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Authenticate via GitHub OIDC and publish to Official MCP Registry
+        run: |
+          set -euo pipefail
+          ./mcp-publisher validate
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
+
+      - name: Verify live MCP Registry listing
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          url = "https://registry.modelcontextprotocol.io/v0/servers?search=mcpguard-core"
+          req = urllib.request.Request(url, headers={"User-Agent": "mcpguard-core-release/1.0"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              data = json.loads(r.read().decode("utf-8"))
+          print("LIVE_MCP_REGISTRY:", json.dumps(data, indent=2))
+          names = [(item.get("server") or item).get("name") for item in data.get("servers", [])]
+          assert "io.github.qwnzkkldsfai/mcpguard-core" in names, names
+          PY

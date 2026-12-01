@@ -1,0 +1,57 @@
+[build-system]
+requires = []
+build-backend = "_pep517"
+backend-path = ["."]
+
+[project]
+name = "mcpguard-core"
+version = "0.1.0"
+description = "Zero-dependency MCP security scanner, SARIF 2.1.0 auditor, mcp.lock.json rug-pull detector, and offline red-team harness (MIT)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+  { name = "Operation Self-Sustain Engineering", email = "noreply@example.com" }
+]
+keywords = ["mcp", "security", "sarif", "red-team", "tool-poisoning", "rug-pull", "ai-security"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://qwnzkkldsfai.github.io/operation-self-sustain/"
+Repository = "https://github.com/qwnzkkldsfai/mcpguard-core"
+Issues = "https://github.com/qwnzkkldsfai/mcpguard-core/issues"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.4.0",
+  "ruff>=0.6.0",
+]
+
+[project.scripts]
+mcpguard = "mcpguard_core.cli:main"
+mcpguard-core = "mcpguard_core.cli:main"
+
+[tool.ruff]
+line-length = 108
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["mcpguard_core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

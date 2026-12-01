@@ -1,0 +1,11 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  commandFunction: |-
+    () => ({
+      command: 'mcpguard',
+      args: ['mcp-stdio'],
+      env: {}
+    })
