@@ -40,5 +40,6 @@ mcpguard probe
 
 ## 商业版与姊妹开源工具
 
-- **按单交付 MCP 安全审计与定制开发（`$79` 审计+修复 PR / `$149` 定制 MCP Server）**：提供仓库安全与防投毒扫描（`SARIF 2.1.0`、`mcp.lock.json` 与通过测试的修复 PR）或企业私有 API/文档的洁净 MCP 封装交付，支持 [Ko-fi Commissions 美元直付](https://ko-fi.com/operation_self_sustain/commissions)（0 天冻结期）。
+- **零门槛先试后买 — `$0+` 免费干净室评测包**：前往 [Gumroad 免费评测包（`$0+` 随喜定价）](https://citizenjie.gumroad.com/l/vaultgraph-mcpguard-free-eval-pack) 获取独立样本红队规则与审计对比模板。
+- **实时开箱即用商店（`$29–$149` 美元直付）**：可在 [Ko-fi 商店总页（PayPal 秒结算）](https://ko-fi.com/operation_self_sustain/shop) 或 [Gumroad 商店](https://citizenjie.gumroad.com/) 直接获取成品套件；按单定制 MCP 安全审计/修复 PR 也可在 [Ko-fi Commissions 定制队列](https://ko-fi.com/operation_self_sustain/commissions) 查看开放档期。
 - **关联工具与实测资源**：[`vaultgraph-core`](https://github.com/qwnzkkldsfai/vaultgraph-core)（零 AGPL GraphRAG MCP）、[`Gemini_Hub`](https://github.com/qwnzkkldsfai/Gemini_Hub)（多端上下文 MCP 桥）、[实测视频演示](https://qwnzkkldsfai.github.io/operation-self-sustain/demos/)、[MCP 工具投毒与 SARIF 审计指南](https://qwnzkkldsfai.github.io/operation-self-sustain/guides/mcp-tool-poisoning-sarif.html)、[Operation Self-Sustain 公开遥测看板](https://qwnzkkldsfai.github.io/operation-self-sustain/)。

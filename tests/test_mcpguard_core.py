@@ -474,6 +474,8 @@ def test_pep517_metadata_includes_rich_fields_and_readme(tmp_path: Path, monkeyp
         assert isinstance(body, str)
         assert "\r" not in body
         assert "# MCPGuard Core" in body
+        assert "https://ko-fi.com/operation_self_sustain/shop" in body
+        assert "https://citizenjie.gumroad.com/l/vaultgraph-mcpguard-free-eval-pack" in body
         assert "https://ko-fi.com/operation_self_sustain/commissions" in body
         assert "https://qwnzkkldsfai.github.io/operation-self-sustain/demos/" in body
 
