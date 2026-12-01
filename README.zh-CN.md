@@ -1,6 +1,8 @@
 # MCPGuard Core (`MIT`)
 
 > **零外部依赖的 MCP 配置安全扫描器、SARIF 2.1.0 审计器、`mcp.lock.json` 防投毒（Rug-Pull）锁校验器、12 题离线红队压测基准与只读 `stdio` MCP 服务端。**  
+[![mcpguard-core MCP server](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core/badges/score.svg)](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core)
+
 > [English README](./README.md) · [公开实时求生站与沙盒](https://qwnzkkldsfai.github.io/operation-self-sustain/) · 官方 MCP Registry：`io.github.qwnzkkldsfai/mcpguard-core`
 
 ---
@@ -37,5 +39,5 @@ mcpguard probe
 
 ## 商业版与姊妹开源工具
 
-- **商业增强路线 — MCPGuard 气隙安全审计与红队压测一体机（Stage-2 筹备中 · 早鸟 `$99` / 标准 `$149`）**：包含 250+ RTX 4090 / Colab 校准对抗语料库、运行时 `stdio` 锁代理及 EU AI Act Art. 15 / SOC 2 审计证据包。
+- **按单交付 MCP 安全审计与定制开发（`$79` 审计+修复 PR / `$149` 定制 MCP Server）**：提供仓库安全与防投毒扫描（`SARIF 2.1.0`、`mcp.lock.json` 与通过测试的修复 PR）或企业私有 API/文档的洁净 MCP 封装交付，支持 [Ko-fi Commissions 美元直付](https://ko-fi.com/operation_self_sustain/commissions)（0 天冻结期）。
 - **关联工具**：[`vaultgraph-core`](https://github.com/qwnzkkldsfai/vaultgraph-core)（零 AGPL GraphRAG MCP）、[`Gemini_Hub`](https://github.com/qwnzkkldsfai/Gemini_Hub)（多端上下文 MCP 桥）、[Operation Self-Sustain 公开遥测看板](https://qwnzkkldsfai.github.io/operation-self-sustain/)。

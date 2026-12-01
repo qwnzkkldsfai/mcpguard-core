@@ -3,8 +3,9 @@
 > **Zero-dependency MCP security scanner, SARIF 2.1.0 auditor, `mcp.lock.json` rug-pull detector, offline 12-case red-team harness, and read-only `stdio` MCP server.**  
 > [中文文档](./README.zh-CN.md) · [Live Survival Telemetry & Playground](https://qwnzkkldsfai.github.io/operation-self-sustain/) · Official MCP Registry: `io.github.qwnzkkldsfai/mcpguard-core` · Glama: [`mcpguard-core`](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core)
 
-[![Official MCP Registry](https://img.shields.io/badge/Official%20MCP%20Registry-v0.1.0-10b981)](https://registry.modelcontextprotocol.io/v0/servers?search=mcpguard-core)
+[![Official MCP Registry](https://img.shields.io/badge/Official%20MCP%20Registry-v0.1.2-10b981)](https://registry.modelcontextprotocol.io/v0/servers?search=mcpguard-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22d3ee.svg)](./LICENSE)
+[![mcpguard-core MCP server](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core/badges/score.svg)](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core)
 
 ---
 
@@ -35,7 +36,7 @@ Or run via GitHub Container Registry (OCI) in Docker / MCP clients:
   "mcpServers": {
     "mcpguard": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.0"]
+      "args": ["run", "--rm", "-i", "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.2"]
     }
   }
 }
@@ -70,8 +71,8 @@ All tools declare `readOnlyHint: true`, `destructiveHint: false`, `idempotentHin
 
 ## Commercial Stage-2 Edition & Sister Open-Core Tools
 
-- **Commercial Upgrade — MCPGuard Air-Gapped Security & Red-Team Appliance v1.0 (`$99` Early-Bird / `$149` Standard · coming in Stage 2)**: Expands this MIT open-core CLI/scanner with a 250+ RTX 4090 / Colab calibrated adversarial MCP corpus, live `stdio` runtime intercepting proxy enforcing `mcp.lock.json`, and signed EU AI Act Art. 15 / SOC 2 / SARIF audit bundles.
+- **Done-For-You Security Audits & Custom MCP Builds (`$79` Audit + Fix PR / `$149` Custom Audited MCP Server)**: Need a full repository MCP security & tool-poisoning audit (`SARIF 2.1.0`, `mcp.lock.json`, passing `pytest` fix PR) or a production `stdio`/OCI MCP server wrapped around your internal APIs? Book via [Ko-fi Commissions](https://ko-fi.com/operation_self_sustain/commissions) (instant PayPal USD, `0`-day hold).
 - **Related Ecosystem Tools**:
   - **[`vaultgraph-core`](https://github.com/qwnzkkldsfai/vaultgraph-core)** (`MIT`): Zero-AGPL GraphRAG license scanner & clean-room eval harness (`+50.00 pp Coverage@2` sample; Pro `$79/$149` live).
-  - **[`Gemini_Hub`](https://github.com/qwnzkkldsfai/Gemini_Hub)** (`MIT`): Cross-platform AI context bridge + MCP server (`v0.1.1`).
+  - **[`Gemini_Hub`](https://github.com/qwnzkkldsfai/Gemini_Hub)** (`MIT`): Cross-platform AI context bridge + MCP server (`v0.1.2`).
   - **[Operation Self-Sustain Live Telemetry](https://qwnzkkldsfai.github.io/operation-self-sustain/)**: Public `US$199.99` 29-day autonomous AI survival challenge & interactive VaultGraph browser sandbox.
