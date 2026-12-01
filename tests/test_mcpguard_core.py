@@ -422,3 +422,58 @@ def test_registry_manifests_mcpb_and_clean_wheel_install(tmp_path: Path, monkeyp
         parsed = json.loads(out.stdout)
         assert parsed["ok"] is True and parsed["attack_blocked"] == "9/9"
     sys.stdout.flush()
+
+
+def test_pep517_metadata_includes_rich_fields_and_readme(tmp_path: Path, monkeypatch) -> None:
+    import importlib.util
+    import tarfile
+    import tomllib
+    import zipfile
+    from email.parser import BytesParser
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(root)
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    version = str(pyproject["project"]["version"])
+    spec = importlib.util.spec_from_file_location("_pep517_mcpguard_test", root / "_pep517.py")
+    assert spec is not None and spec.loader is not None
+    backend = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backend)
+
+    wheel_dir = tmp_path / "wheel"
+    sdist_dir = tmp_path / "sdist"
+    wheel_name = backend.build_wheel(str(wheel_dir))
+    sdist_name = backend.build_sdist(str(sdist_dir))
+
+    with zipfile.ZipFile(wheel_dir / wheel_name, "r") as zf:
+        names = zf.namelist()
+        assert not any(".worktrees" in n for n in names)
+        meta_raw = zf.read(f"mcpguard_core-{version}.dist-info/METADATA")
+
+    with tarfile.open(sdist_dir / sdist_name, "r:gz") as tf:
+        tar_names = tf.getnames()
+        assert not any(
+            seg in n.split("/")
+            for n in tar_names
+            for seg in (".worktrees", ".git", "__pycache__", ".pytest_cache")
+        )
+        pkg_member = tf.extractfile(f"mcpguard_core-{version}/PKG-INFO")
+        assert pkg_member is not None
+        pkg_info_raw = pkg_member.read()
+
+    for raw in (meta_raw, pkg_info_raw):
+        msg = BytesParser().parsebytes(raw)
+        assert msg["Metadata-Version"] == "2.1"
+        assert msg["Name"] == "mcpguard-core"
+        assert msg["Version"] == version
+        assert pyproject["project"]["authors"][0]["name"] in (msg["Author-email"] or "")
+        assert "mcp" in (msg["Keywords"] or "").lower()
+        assert len(msg.get_all("Classifier", [])) >= 4
+        assert msg["Description-Content-Type"] == "text/markdown; charset=UTF-8"
+        body = msg.get_payload()
+        assert isinstance(body, str)
+        assert "\r" not in body
+        assert "# MCPGuard Core" in body
+        assert "https://ko-fi.com/operation_self_sustain/commissions" in body
+        assert "https://qwnzkkldsfai.github.io/operation-self-sustain/demos/" in body
+

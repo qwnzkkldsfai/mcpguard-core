@@ -5,7 +5,7 @@ backend-path = ["."]
 
 [project]
 name = "mcpguard-core"
-version = "0.1.2"
+version = "0.1.3"
 description = "Zero-dependency MCP security scanner, SARIF 2.1.0 auditor, mcp.lock.json rug-pull detector, and offline red-team harness (MIT)."
 readme = "README.md"
 requires-python = ">=3.11"

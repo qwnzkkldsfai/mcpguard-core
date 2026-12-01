@@ -27,6 +27,82 @@ SKIP_DIRS = {
 SKIP_SUFFIXES = {".pyc", ".pyo", ".pyd"}
 
 
+def _normalize_md_body(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+
+
+def _extra_meta_fields_and_body() -> tuple[list[str], str]:
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    proj = data["project"]
+    headers: list[str] = []
+
+    authors = proj.get("authors", [])
+    if isinstance(authors, list):
+        author_names: list[str] = []
+        author_emails: list[str] = []
+        for entry in authors:
+            if not isinstance(entry, dict):
+                continue
+            author_name = str(entry.get("name", "")).strip()
+            author_email = str(entry.get("email", "")).strip()
+            if author_name and author_email:
+                author_emails.append(f"{author_name} <{author_email}>")
+            elif author_name:
+                author_names.append(author_name)
+            elif author_email:
+                author_emails.append(author_email)
+        if author_names:
+            headers.append(f"Author: {', '.join(author_names)}")
+        if author_emails:
+            headers.append(f"Author-email: {', '.join(author_emails)}")
+
+    keywords_raw = proj.get("keywords", [])
+    if isinstance(keywords_raw, list):
+        keywords = [str(k).strip() for k in keywords_raw if str(k).strip()]
+    elif isinstance(keywords_raw, str):
+        keywords = [k.strip() for k in keywords_raw.split(",") if k.strip()]
+    else:
+        keywords = []
+    if keywords:
+        headers.append(f"Keywords: {','.join(keywords)}")
+
+    classifiers = proj.get("classifiers", [])
+    if isinstance(classifiers, list):
+        for clf in classifiers:
+            clf_str = str(clf).strip()
+            if clf_str:
+                headers.append(f"Classifier: {clf_str}")
+
+    readme_spec = proj.get("readme")
+    readme_text = ""
+    content_type = ""
+    if isinstance(readme_spec, str):
+        readme_path = Path(readme_spec)
+        if readme_path.is_file():
+            readme_text = _normalize_md_body(readme_path.read_text(encoding="utf-8"))
+        suffix = readme_path.suffix.lower()
+        if suffix in {".md", ".markdown"}:
+            content_type = "text/markdown; charset=UTF-8"
+        elif suffix == ".rst":
+            content_type = "text/x-rst; charset=UTF-8"
+        elif suffix == ".txt":
+            content_type = "text/plain; charset=UTF-8"
+    elif isinstance(readme_spec, dict):
+        if "file" in readme_spec:
+            readme_path = Path(str(readme_spec["file"]))
+            if readme_path.is_file():
+                readme_text = _normalize_md_body(readme_path.read_text(encoding="utf-8"))
+        elif "text" in readme_spec:
+            readme_text = _normalize_md_body(str(readme_spec["text"]))
+        raw_ct = str(readme_spec.get("content-type", "text/markdown")).strip()
+        content_type = raw_ct if "charset=" in raw_ct.lower() else f"{raw_ct}; charset=UTF-8"
+
+    if readme_text and content_type:
+        headers.append(f"Description-Content-Type: {content_type}")
+
+    return headers, readme_text
+
+
 def _load_meta() -> tuple[str, str, str, str, dict[str, str], list[str], dict[str, list[str]], dict[str, str]]:
     data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     proj = data["project"]
@@ -82,7 +158,9 @@ def _dist_info_files(
                 meta_lines.append(f'Requires-Dist: {req_part}; ({marker_part}) and extra == "{extra_name}"')
             else:
                 meta_lines.append(f'Requires-Dist: {dep} ; extra == "{extra_name}"')
-    metadata = "\n".join(meta_lines) + "\n"
+    extra_headers, readme_body = _extra_meta_fields_and_body()
+    meta_lines.extend(extra_headers)
+    metadata = "\n".join(meta_lines) + ("\n\n" + readme_body + "\n" if readme_body else "\n")
     wheel_txt = (
         "Wheel-Version: 1.0\n"
         "Generator: mcpguard-core-pep517 (0.1)\n"
@@ -240,7 +318,7 @@ def build_sdist(
             if not item.is_file():
                 continue
             rel_parts = item.relative_to(root).parts
-            if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel_parts[:-1]):
+            if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel_parts):
                 continue
             if item.suffix.lower() in SKIP_SUFFIXES:
                 continue
