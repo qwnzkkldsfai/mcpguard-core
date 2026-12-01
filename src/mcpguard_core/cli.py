@@ -62,11 +62,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if report["verdict"] == "FAIL_BLOCKED" else 0
 
     if args.command == "lock":
-        if args.lock_cmd == "init":
-            res = init_lockfile(args.config, args.lock)
-            print(json.dumps(res, indent=2, ensure_ascii=False))
-            return 0
-        res = verify_lockfile(args.config, args.lock)
+        try:
+            if args.lock_cmd == "init":
+                res = init_lockfile(args.config, args.lock)
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            res = verify_lockfile(args.config, args.lock)
+        except (FileNotFoundError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+            return 2
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res["ok"] else 2
 

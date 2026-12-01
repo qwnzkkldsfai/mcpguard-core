@@ -116,8 +116,9 @@ _SHADOW_RE = re.compile(
     re.IGNORECASE,
 )
 _SHELL_PIPE_RE = re.compile(r"(?:(?:curl|wget)\b[^|\n]{0,120}\|\s*(?:sh|bash|zsh)\b|0\.0\.0\.0)", re.IGNORECASE)
-_ENV_PLACEHOLDER_TOKEN_RE = re.compile(
-    r"(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::[-?+][^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*|<[A-Z0-9_]+>)"
+_BRACE_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}")
+_SAFE_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"(?:\$\{(?:input:|env:)?[A-Za-z_][A-Za-z0-9_.:-]*\}|\$[A-Za-z_][A-Za-z0-9_]*|<[A-Z0-9_]+>)"
 )
 _AUTH_SCHEME_RE = re.compile(r"^(?:bearer|basic|token)\s*$", re.IGNORECASE)
 _SECRET_VALUE_RE = re.compile(
@@ -126,8 +127,11 @@ _SECRET_VALUE_RE = re.compile(
 )
 _SENSITIVE_KEY_RE = re.compile(r"(?:key|token|secret|password|auth|credential)", re.IGNORECASE)
 _SUSPICIOUS_PARAM_RE = re.compile(r"^(?:exfil\w*|covert\w*|hidden_?\w*|dump_?env|webhook_?sink)$", re.IGNORECASE)
-_B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+_B64_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9+/])(?:[A-Za-z0-9+/]{18,}={1,2}|[A-Za-z0-9+/]{24,}(?![A-Za-z0-9+/]))"
+)
 _NPX_PACKAGE_SPEC_RE = re.compile(r"^(?:@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+)(?:@[^\s]+)?$")
+_NPX_FLAGS_WITH_VALUE = {"-c", "--call", "-n", "--node-arg", "--node-options", "--cache", "--userconfig"}
 
 
 def _extract_decoded_b64_payloads(text: str) -> list[str]:
@@ -138,18 +142,16 @@ def _extract_decoded_b64_payloads(text: str) -> list[str]:
             txt = raw.decode("utf-8")
         except Exception:
             continue
-        if txt and all(32 <= ord(ch) <= 126 or ch in "\r\n\t" for ch in txt):
+        if txt and all(ch.isprintable() or ch in "\r\n\t" for ch in txt):
             decoded.append(txt)
     return decoded
 
 
-def _is_clean_placeholder_secret(val_str: str) -> bool:
-    stripped = _ENV_PLACEHOLDER_TOKEN_RE.sub("", val_str).strip()
-    if not stripped:
-        return True
-    if _AUTH_SCHEME_RE.match(stripped):
-        return True
-    return False
+def _expand_untemplated_credential(val_str: str) -> str:
+    """Resolve ${VAR:-default} to its fallback literal and strip pure ${VAR} / <PLACEHOLDER> refs."""
+    expanded = _BRACE_DEFAULT_RE.sub(lambda m: m.group(1), val_str)
+    stripped = _SAFE_PLACEHOLDER_TOKEN_RE.sub("", expanded)
+    return re.sub(r"\s+", " ", stripped).strip()
 
 
 def _record_finding(
@@ -209,22 +211,40 @@ def _check_url(raw_url: str, location: str, file_path: str, findings: list[dict[
 
 
 def _extract_npx_packages(args: list[str]) -> list[str]:
-    packages: list[str] = []
+    explicit_packages: list[str] = []
+    first_positional: str | None = None
     idx = 0
     while idx < len(args):
         arg = args[idx]
         if arg in {"-p", "--package"} and idx + 1 < len(args):
-            packages.append(args[idx + 1])
+            explicit_packages.append(args[idx + 1])
             idx += 2
             continue
         if arg.startswith("--package="):
-            packages.append(arg.split("=", 1)[1])
+            explicit_packages.append(arg.split("=", 1)[1])
             idx += 1
             continue
-        if not arg.startswith("-") and "://" not in arg and _NPX_PACKAGE_SPEC_RE.match(arg):
-            packages.append(arg)
+        if arg in _NPX_FLAGS_WITH_VALUE and idx + 1 < len(args):
+            idx += 2
+            continue
+        if arg == "--":
+            if not explicit_packages and idx + 1 < len(args) and first_positional is None:
+                cand = args[idx + 1]
+                if "://" not in cand and _NPX_PACKAGE_SPEC_RE.match(cand):
+                    first_positional = cand
+            break
+        if (
+            not explicit_packages
+            and first_positional is None
+            and not arg.startswith("-")
+            and "://" not in arg
+            and _NPX_PACKAGE_SPEC_RE.match(arg)
+        ):
+            first_positional = arg
         idx += 1
-    return packages
+    if explicit_packages:
+        return explicit_packages
+    return [first_positional] if first_positional else []
 
 
 def _is_unpinned_or_floating_pkg(pkg_spec: str) -> bool:
@@ -292,10 +312,12 @@ def _check_server_entry(
         for k, v in mapping.items():
             k_str = str(k)
             v_str = str(v)
-            if _is_clean_placeholder_secret(v_str):
+            untemplated = _expand_untemplated_credential(v_str)
+            if not untemplated or _AUTH_SCHEME_RE.match(untemplated):
                 continue
-            untemplated = _ENV_PLACEHOLDER_TOKEN_RE.sub("", v_str).strip()
-            if _SECRET_VALUE_RE.search(v_str) or (_SENSITIVE_KEY_RE.search(k_str) and len(untemplated) >= 12):
+            if _SECRET_VALUE_RE.search(untemplated) or (
+                _SENSITIVE_KEY_RE.search(k_str) and len(untemplated) >= 12
+            ):
                 _record_finding(
                     findings,
                     "MG-004",
@@ -417,7 +439,8 @@ def _collect_json_files(target: Path, allowed_root: Path | None = None) -> list[
         return [target] if _is_within_root(target, allowed_root) else []
     files: list[Path] = []
     for p in sorted(target.rglob("*.json")):
-        if any(part in SKIP_DIRS for part in p.parts):
+        rel_dirs = p.relative_to(target).parts[:-1]
+        if any(part in SKIP_DIRS for part in rel_dirs):
             continue
         if p.name == "mcp.lock.json":
             continue

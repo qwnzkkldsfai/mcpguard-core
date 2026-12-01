@@ -117,13 +117,13 @@ def handle_mcp_request(
     req_id = request.get("id")
     method = request.get("method")
 
+    if not isinstance(method, str) or not method:
+        return {"jsonrpc": "2.0", "id": req_id if has_id else None, "error": {"code": -32600, "message": "Invalid Request: missing method"}}
+
     if not has_id or method == "notifications/initialized" or (
-        req_id is None and isinstance(method, str) and method.startswith("notifications/")
+        req_id is None and method.startswith("notifications/")
     ):
         return None
-
-    if not isinstance(method, str) or not method:
-        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32600, "message": "Invalid Request: missing method"}}
 
     if method == "initialize":
         return {

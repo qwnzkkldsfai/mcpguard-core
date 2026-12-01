@@ -28,9 +28,12 @@ def _extract_servers(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for name, obj in sorted(raw.items()):
             if not isinstance(obj, dict):
                 continue
-            key_name = str(name)
-            if has_mcp and has_alt and (key_name in combined or (top_key == "servers" and mcp_srvs and key_name in mcp_srvs)):
-                key_name = f"{top_key}:{key_name}"
+            base_name = str(name)
+            key_name = base_name
+            if has_mcp and has_alt and (key_name in combined or (top_key == "servers" and mcp_srvs and base_name in mcp_srvs)):
+                key_name = f"{top_key}:{base_name}"
+            while key_name in combined:
+                key_name = f"{key_name}~{top_key}"
             combined[key_name] = obj
     return dict(sorted(combined.items()))
 
@@ -52,16 +55,16 @@ def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     args_raw = srv_obj.get("args") if isinstance(srv_obj.get("args"), list) else []
-    endpoint_val = ""
-    for key in ("url", "endpoint", "sseUrl", "serverUrl", "baseUrl"):
-        if isinstance(srv_obj.get(key), str) and srv_obj[key].strip():
-            endpoint_val = srv_obj[key].strip()
-            break
+    endpoint_map = {
+        key: srv_obj[key].strip()
+        for key in ("url", "endpoint", "sseUrl", "serverUrl", "baseUrl")
+        if isinstance(srv_obj.get(key), str) and srv_obj[key].strip()
+    }
 
     return {
         "command": str(srv_obj.get("command") or ""),
         "args_sha256": _sha256_canonical([str(a) for a in args_raw]),
-        "endpoint_sha256": _sha256_canonical(endpoint_val),
+        "endpoint_sha256": _sha256_canonical(endpoint_map),
         "description_sha256": _sha256_canonical(str(srv_obj.get("description") or "")),
         "env_sha256": env_hashes,
         "headers_sha256": header_hashes,
@@ -95,18 +98,22 @@ def init_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str, A
     cfg_p = Path(config_path).resolve()
     if not cfg_p.is_file():
         raise FileNotFoundError(f"MCP config file not found: {cfg_p}")
-    config = json.loads(cfg_p.read_text(encoding="utf-8"))
+    try:
+        config = json.loads(cfg_p.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Invalid MCP config JSON: {exc}") from exc
     if not isinstance(config, dict):
         raise ValueError("MCP config root must be a JSON object.")
     lock_data = generate_lock_data(config)
     lock_p = Path(lock_path).resolve()
     lock_p.parent.mkdir(parents=True, exist_ok=True)
     lock_p.write_text(json.dumps(lock_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    raw_tools = config.get("tools")
     return {
         "ok": True,
         "lock_path": str(lock_p),
         "servers_pinned": len(lock_data["servers"]),
-        "tools_pinned": len(config.get("tools") or []),
+        "tools_pinned": len(raw_tools) if isinstance(raw_tools, list) else 0,
         "bundle_sha256": lock_data["bundle_sha256"],
     }
 
@@ -138,14 +145,14 @@ def verify_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str,
 
     try:
         config = json.loads(cfg_p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError(f"Invalid MCP config JSON: {exc}") from exc
     if not isinstance(config, dict):
         raise ValueError("MCP config root must be a JSON object.")
 
     try:
         expected = json.loads(lock_p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         return _corrupt_lock_result(f"Invalid JSON syntax: {exc}")
     if not isinstance(expected, dict):
         return _corrupt_lock_result("Lockfile root must be a JSON object.")
