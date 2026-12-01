@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         out = to_sarif(report) if args.format == "sarif" else report
         print(json.dumps(out, indent=2, ensure_ascii=False))
+        if report["verdict"] == "FAIL_PARSE_ERROR":
+            return 2
         return 1 if report["verdict"] == "FAIL_BLOCKED" else 0
 
     if args.command == "lock":

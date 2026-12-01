@@ -16,10 +16,23 @@ def _sha256_canonical(obj: Any) -> str:
 
 
 def _extract_servers(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    raw = config.get("mcpServers") or config.get("servers") or {}
-    if not isinstance(raw, dict):
-        return {}
-    return {str(k): v for k, v in sorted(raw.items()) if isinstance(v, dict)}
+    combined: dict[str, dict[str, Any]] = {}
+    mcp_srvs = config.get("mcpServers")
+    alt_srvs = config.get("servers")
+    has_mcp = isinstance(mcp_srvs, dict) and len(mcp_srvs) > 0
+    has_alt = isinstance(alt_srvs, dict) and len(alt_srvs) > 0
+
+    for top_key, raw in (("mcpServers", mcp_srvs), ("servers", alt_srvs)):
+        if not isinstance(raw, dict):
+            continue
+        for name, obj in sorted(raw.items()):
+            if not isinstance(obj, dict):
+                continue
+            key_name = str(name)
+            if has_mcp and has_alt and (key_name in combined or (top_key == "servers" and mcp_srvs and key_name in mcp_srvs)):
+                key_name = f"{top_key}:{key_name}"
+            combined[key_name] = obj
+    return dict(sorted(combined.items()))
 
 
 def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
@@ -29,15 +42,13 @@ def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
     headers_raw = srv_obj.get("headers") if isinstance(srv_obj.get("headers"), dict) else {}
     header_hashes = {str(k): _sha256_canonical(f"{k}={v}") for k, v in sorted(headers_raw.items())}
     tools_raw = srv_obj.get("tools") if isinstance(srv_obj.get("tools"), list) else []
-    pinned_tools = {}
+    pinned_tools_seq: list[dict[str, str]] = []
     for idx, t in enumerate(tools_raw):
         if isinstance(t, dict):
-            t_name = str(t.get("name") or f"tool_{idx}")
-            pinned_tools[t_name] = _sha256_canonical(
+            pinned_tools_seq.append(
                 {
-                    "name": t_name,
-                    "description": t.get("description", ""),
-                    "inputSchema": t.get("inputSchema", {}),
+                    "name": str(t.get("name") or f"tool_{idx}"),
+                    "sha256": _sha256_canonical(t),
                 }
             )
     args_raw = srv_obj.get("args") if isinstance(srv_obj.get("args"), list) else []
@@ -54,7 +65,7 @@ def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
         "description_sha256": _sha256_canonical(str(srv_obj.get("description") or "")),
         "env_sha256": env_hashes,
         "headers_sha256": header_hashes,
-        "tools_sha256": pinned_tools,
+        "tools_sha256": _sha256_canonical(pinned_tools_seq),
     }
 
 
@@ -63,18 +74,19 @@ def generate_lock_data(config: dict[str, Any]) -> dict[str, Any]:
     servers = _extract_servers(config)
     pinned_servers = {name: _pin_server(obj) for name, obj in servers.items()}
     root_tools_raw = config.get("tools") if isinstance(config.get("tools"), list) else []
-    root_tools = {
-        str(t.get("name") or f"tool_{idx}"): _sha256_canonical(t)
+    root_tools_seq = [
+        {"name": str(t.get("name") or f"tool_{idx}"), "sha256": _sha256_canonical(t)}
         for idx, t in enumerate(root_tools_raw)
         if isinstance(t, dict)
-    }
+    ]
+    root_tools_hash = _sha256_canonical(root_tools_seq)
     lock_body = {
         "schema_version": "1.0.0",
         "generator": f"mcpguard-core/{__version__}",
         "servers": pinned_servers,
-        "tools": root_tools,
+        "tools_sha256": root_tools_hash,
     }
-    lock_body["bundle_sha256"] = _sha256_canonical({"servers": pinned_servers, "tools": root_tools})
+    lock_body["bundle_sha256"] = _sha256_canonical({"servers": pinned_servers, "tools_sha256": root_tools_hash})
     return lock_body
 
 
@@ -94,8 +106,19 @@ def init_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str, A
         "ok": True,
         "lock_path": str(lock_p),
         "servers_pinned": len(lock_data["servers"]),
-        "tools_pinned": len(lock_data["tools"]),
+        "tools_pinned": len(config.get("tools") or []),
         "bundle_sha256": lock_data["bundle_sha256"],
+    }
+
+
+def _corrupt_lock_result(detail: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "status": "CORRUPT_LOCKFILE",
+        "expected_bundle_sha256": "",
+        "current_bundle_sha256": "",
+        "drift_count": 1,
+        "drifts": [{"type": "CORRUPT_LOCKFILE", "target": "mcp.lock.json", "detail": detail}],
     }
 
 
@@ -109,20 +132,41 @@ def verify_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str,
         return {
             "ok": False,
             "status": "MISSING_LOCKFILE",
+            "drift_count": 1,
             "drifts": [{"type": "MISSING_LOCKFILE", "target": lock_p.name, "detail": "Lockfile does not exist."}],
         }
 
-    config = json.loads(cfg_p.read_text(encoding="utf-8"))
+    try:
+        config = json.loads(cfg_p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid MCP config JSON: {exc}") from exc
     if not isinstance(config, dict):
         raise ValueError("MCP config root must be a JSON object.")
-    expected = json.loads(lock_p.read_text(encoding="utf-8"))
+
+    try:
+        expected = json.loads(lock_p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return _corrupt_lock_result(f"Invalid JSON syntax: {exc}")
+    if not isinstance(expected, dict):
+        return _corrupt_lock_result("Lockfile root must be a JSON object.")
+
+    exp_servers = expected.get("servers")
+    if not isinstance(exp_servers, dict) or not all(isinstance(v, dict) for v in exp_servers.values()):
+        return _corrupt_lock_result("Lockfile 'servers' map is missing or malformed.")
+
     current = generate_lock_data(config)
-
     drifts: list[dict[str, str]] = []
-    if expected.get("bundle_sha256") != _sha256_canonical({"servers": expected.get("servers", {}), "tools": expected.get("tools", {})}):
-        drifts.append({"type": "LOCKFILE_INTEGRITY_MISMATCH", "target": "bundle_sha256", "detail": "Lockfile bundle_sha256 was altered."})
+    if expected.get("bundle_sha256") != _sha256_canonical(
+        {"servers": exp_servers, "tools_sha256": expected.get("tools_sha256", "")}
+    ):
+        drifts.append(
+            {
+                "type": "LOCKFILE_INTEGRITY_MISMATCH",
+                "target": "bundle_sha256",
+                "detail": "Lockfile bundle_sha256 was altered.",
+            }
+        )
 
-    exp_servers = expected.get("servers", {}) if isinstance(expected.get("servers"), dict) else {}
     cur_servers = current["servers"]
     for name in sorted(set(exp_servers) | set(cur_servers)):
         if name not in exp_servers:
@@ -145,11 +189,8 @@ def verify_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str,
                         {"type": drift_type, "target": f"mcpServers.{name}.{field}", "detail": f"Pinned '{field}' mismatch."}
                     )
 
-    exp_tools = expected.get("tools", {}) if isinstance(expected.get("tools"), dict) else {}
-    cur_tools = current["tools"]
-    for t_name in sorted(set(exp_tools) | set(cur_tools)):
-        if exp_tools.get(t_name) != cur_tools.get(t_name):
-            drifts.append({"type": "TOOL_MUTATION", "target": f"tools.{t_name}", "detail": "Root tool manifest changed."})
+    if expected.get("tools_sha256") != current["tools_sha256"]:
+        drifts.append({"type": "TOOL_MUTATION", "target": "tools", "detail": "Root tool manifest changed."})
 
     return {
         "ok": len(drifts) == 0,

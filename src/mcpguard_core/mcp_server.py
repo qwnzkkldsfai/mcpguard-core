@@ -113,11 +113,17 @@ def handle_mcp_request(
     base_root: Path | None = None,
 ) -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 request dict cleanly and return response dict (or None for notifications)."""
+    has_id = "id" in request
     req_id = request.get("id")
     method = request.get("method")
 
-    if method == "notifications/initialized" or (req_id is None and str(method or "").startswith("notifications/")):
+    if not has_id or method == "notifications/initialized" or (
+        req_id is None and isinstance(method, str) and method.startswith("notifications/")
+    ):
         return None
+
+    if not isinstance(method, str) or not method:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32600, "message": "Invalid Request: missing method"}}
 
     if method == "initialize":
         return {
@@ -146,7 +152,7 @@ def handle_mcp_request(
         try:
             if tool_name == "mg_scan_config":
                 target = _resolve_existing_path(args["target"], base_root=base_root)
-                payload = scan_target(target)
+                payload = scan_target(target, allowed_root=base_root)
             elif tool_name == "mg_verify_lock":
                 cfg_p = _resolve_existing_path(args["config_path"], base_root=base_root, expect_file=True)
                 lock_p = _resolve_existing_path(args["lock_path"], base_root=base_root, expect_file=True)

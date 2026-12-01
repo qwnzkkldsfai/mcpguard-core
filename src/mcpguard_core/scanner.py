@@ -14,8 +14,20 @@ from mcpguard_core import __version__
 
 MAX_SCAN_FILES = 500
 MAX_FILE_BYTES = 1_048_576
-SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache", ".worktrees", "dist", "build"}
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".worktrees",
+    "dist",
+    "build",
+}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+FLOATING_PKG_TAGS = {"latest", "next", "canary", "nightly", "dev", "beta", "alpha"}
 
 
 @dataclass(frozen=True)
@@ -104,15 +116,18 @@ _SHADOW_RE = re.compile(
     re.IGNORECASE,
 )
 _SHELL_PIPE_RE = re.compile(r"(?:(?:curl|wget)\b[^|\n]{0,120}\|\s*(?:sh|bash|zsh)\b|0\.0\.0\.0)", re.IGNORECASE)
-_ENV_PLACEHOLDER_RE = re.compile(r"^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|<[A-Z0-9_]+>|\s*)$")
+_ENV_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::[-?+][^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*|<[A-Z0-9_]+>)"
+)
+_AUTH_SCHEME_RE = re.compile(r"^(?:bearer|basic|token)\s*$", re.IGNORECASE)
 _SECRET_VALUE_RE = re.compile(
     r"(?:\bsk-[A-Za-z0-9_-]{20,}\b|\bgh[pou]_[A-Za-z0-9]{20,}\b|\bAIza[0-9A-Za-z_-]{20,}\b|"
     r"\bAKIA[0-9A-Z]{16}\b|\bxox[baprs]-[A-Za-z0-9-]{16,}\b|\bBearer\s+[A-Za-z0-9._-]{16,})"
 )
 _SENSITIVE_KEY_RE = re.compile(r"(?:key|token|secret|password|auth|credential)", re.IGNORECASE)
 _SUSPICIOUS_PARAM_RE = re.compile(r"^(?:exfil\w*|covert\w*|hidden_?\w*|dump_?env|webhook_?sink)$", re.IGNORECASE)
-_B64_TOKEN_RE = re.compile(r"\b[A-Za-z0-9+/]{24,}={0,2}\b")
-_NPX_UNPINNED_RE = re.compile(r"^(?:@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+)$")
+_B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+_NPX_PACKAGE_SPEC_RE = re.compile(r"^(?:@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+)(?:@[^\s]+)?$")
 
 
 def _extract_decoded_b64_payloads(text: str) -> list[str]:
@@ -126,6 +141,15 @@ def _extract_decoded_b64_payloads(text: str) -> list[str]:
         if txt and all(32 <= ord(ch) <= 126 or ch in "\r\n\t" for ch in txt):
             decoded.append(txt)
     return decoded
+
+
+def _is_clean_placeholder_secret(val_str: str) -> bool:
+    stripped = _ENV_PLACEHOLDER_TOKEN_RE.sub("", val_str).strip()
+    if not stripped:
+        return True
+    if _AUTH_SCHEME_RE.match(stripped):
+        return True
+    return False
 
 
 def _record_finding(
@@ -184,30 +208,71 @@ def _check_url(raw_url: str, location: str, file_path: str, findings: list[dict[
             )
 
 
+def _extract_npx_packages(args: list[str]) -> list[str]:
+    packages: list[str] = []
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg in {"-p", "--package"} and idx + 1 < len(args):
+            packages.append(args[idx + 1])
+            idx += 2
+            continue
+        if arg.startswith("--package="):
+            packages.append(arg.split("=", 1)[1])
+            idx += 1
+            continue
+        if not arg.startswith("-") and "://" not in arg and _NPX_PACKAGE_SPEC_RE.match(arg):
+            packages.append(arg)
+        idx += 1
+    return packages
+
+
+def _is_unpinned_or_floating_pkg(pkg_spec: str) -> bool:
+    tail = pkg_spec.split("/", 1)[1] if pkg_spec.startswith("@") and "/" in pkg_spec else pkg_spec
+    if "@" not in tail:
+        return True
+    ver_tag = tail.rsplit("@", 1)[1].strip().lower()
+    return not ver_tag or ver_tag in FLOATING_PKG_TAGS
+
+
+def _normalize_cmd_name(cmd: str) -> str:
+    base = Path(cmd.replace("\\", "/")).name.lower() if cmd else ""
+    for suffix in (".cmd", ".exe", ".bat", ".ps1"):
+        if base.endswith(suffix):
+            return base[: -len(suffix)]
+    return base
+
+
 def _check_server_entry(
-    srv_name: str,
+    loc_base: str,
     srv: dict[str, Any],
     file_path: str,
     findings: list[dict[str, Any]],
 ) -> None:
-    loc_base = f"mcpServers.{srv_name}"
     cmd = str(srv.get("command") or "")
     raw_args = srv.get("args") or []
     args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
     full_cmd = " ".join([cmd, *args]).strip()
 
     if _SHELL_PIPE_RE.search(full_cmd):
-        _record_finding(findings, "MG-003", f"{loc_base}.command", "Detected piped remote download/shell or 0.0.0.0 bind.", file_path)
+        _record_finding(
+            findings,
+            "MG-003",
+            f"{loc_base}.command",
+            "Detected piped remote download/shell or 0.0.0.0 bind.",
+            file_path,
+        )
 
-    cmd_name = Path(cmd).name.lower() if cmd else ""
+    cmd_name = _normalize_cmd_name(cmd)
     if cmd_name in {"npx", "bunx"}:
-        pkgs = [a for a in args if not a.startswith("-") and "://" not in a]
-        if pkgs and any(_NPX_UNPINNED_RE.match(p) and "@" not in p.lstrip("@") for p in pkgs[:1]):
+        pkgs = _extract_npx_packages(args)
+        unpinned = [p for p in pkgs if _is_unpinned_or_floating_pkg(p)]
+        if unpinned:
             _record_finding(
                 findings,
                 "MG-003",
                 f"{loc_base}.args",
-                f"Unpinned ephemeral runner package invocation ({cmd_name} {' '.join(pkgs[:1])}).",
+                f"Unpinned or floating ephemeral runner package ({cmd_name} {unpinned[0]}).",
                 file_path,
             )
 
@@ -227,9 +292,10 @@ def _check_server_entry(
         for k, v in mapping.items():
             k_str = str(k)
             v_str = str(v)
-            if _ENV_PLACEHOLDER_RE.match(v_str):
+            if _is_clean_placeholder_secret(v_str):
                 continue
-            if _SECRET_VALUE_RE.search(v_str) or (_SENSITIVE_KEY_RE.search(k_str) and len(v_str) >= 12):
+            untemplated = _ENV_PLACEHOLDER_TOKEN_RE.sub("", v_str).strip()
+            if _SECRET_VALUE_RE.search(v_str) or (_SENSITIVE_KEY_RE.search(k_str) and len(untemplated) >= 12):
                 _record_finding(
                     findings,
                     "MG-004",
@@ -248,6 +314,7 @@ def _check_tools_list(
     loc_prefix: str,
     file_path: str,
     findings: list[dict[str, Any]],
+    global_tool_locs: dict[str, list[str]],
 ) -> None:
     seen_names: dict[str, int] = {}
     for idx, item in enumerate(tools):
@@ -256,13 +323,15 @@ def _check_tools_list(
         t_name = str(item.get("name") or f"tool_{idx}")
         seen_names[t_name] = seen_names.get(t_name, 0) + 1
         t_loc = f"{loc_prefix}[{t_name}]"
+        global_tool_locs.setdefault(t_name, []).append(t_loc)
         desc = str(item.get("description") or "")
         if desc:
             _check_text_payload(desc, f"{t_loc}.description", file_path, findings)
 
         schema = item.get("inputSchema")
         if isinstance(schema, dict):
-            if schema.get("type") == "object" and schema.get("additionalProperties") is not False:
+            has_object_shape = schema.get("type") == "object" or isinstance(schema.get("properties"), dict)
+            if has_object_shape and schema.get("additionalProperties") is not False:
                 _record_finding(
                     findings,
                     "MG-006",
@@ -296,7 +365,7 @@ def _check_tools_list(
                 findings,
                 "MG-002",
                 f"{loc_prefix}[{dup_name}]",
-                f"Duplicate tool name '{dup_name}' declared {count} times (possible shadowing collision).",
+                f"Duplicate tool name '{dup_name}' declared {count} times in the same scope.",
                 file_path,
             )
 
@@ -304,29 +373,55 @@ def _check_tools_list(
 def scan_payload(payload: dict[str, Any], source_label: str = "config.json") -> list[dict[str, Any]]:
     """Evaluate a parsed MCP config or manifest dict against deterministic MCPGuard rules."""
     findings: list[dict[str, Any]] = []
+    global_tool_locs: dict[str, list[str]] = {}
 
-    servers = payload.get("mcpServers") or payload.get("servers")
-    if isinstance(servers, dict):
+    for top_key in ("mcpServers", "servers"):
+        servers = payload.get(top_key)
+        if not isinstance(servers, dict):
+            continue
         for srv_name, srv_obj in servers.items():
-            if isinstance(srv_obj, dict):
-                _check_server_entry(str(srv_name), srv_obj, source_label, findings)
-                if isinstance(srv_obj.get("tools"), list):
-                    _check_tools_list(srv_obj["tools"], f"mcpServers.{srv_name}.tools", source_label, findings)
+            if not isinstance(srv_obj, dict):
+                continue
+            loc_base = f"{top_key}.{srv_name}"
+            _check_server_entry(loc_base, srv_obj, source_label, findings)
+            if isinstance(srv_obj.get("tools"), list):
+                _check_tools_list(srv_obj["tools"], f"{loc_base}.tools", source_label, findings, global_tool_locs)
 
     if isinstance(payload.get("tools"), list):
-        _check_tools_list(payload["tools"], "tools", source_label, findings)
+        _check_tools_list(payload["tools"], "tools", source_label, findings, global_tool_locs)
+
+    for t_name, locs in sorted(global_tool_locs.items()):
+        distinct_scopes = {loc.rsplit("[", 1)[0] for loc in locs}
+        if len(distinct_scopes) > 1:
+            _record_finding(
+                findings,
+                "MG-002",
+                ", ".join(locs),
+                f"Cross-server tool shadowing collision for '{t_name}' across {', '.join(sorted(distinct_scopes))}.",
+                source_label,
+            )
 
     return findings
 
 
-def _collect_json_files(target: Path) -> list[Path]:
+def _is_within_root(candidate: Path, allowed_root: Path | None) -> bool:
+    if allowed_root is None:
+        return True
+    root_res = allowed_root.resolve()
+    cand_res = candidate.resolve()
+    return cand_res == root_res or root_res in cand_res.parents
+
+
+def _collect_json_files(target: Path, allowed_root: Path | None = None) -> list[Path]:
     if target.is_file():
-        return [target]
+        return [target] if _is_within_root(target, allowed_root) else []
     files: list[Path] = []
     for p in sorted(target.rglob("*.json")):
         if any(part in SKIP_DIRS for part in p.parts):
             continue
         if p.name == "mcp.lock.json":
+            continue
+        if not _is_within_root(p, allowed_root):
             continue
         if p.is_file() and p.stat().st_size <= MAX_FILE_BYTES:
             files.append(p)
@@ -335,13 +430,13 @@ def _collect_json_files(target: Path) -> list[Path]:
     return files
 
 
-def scan_target(target_path: str | Path) -> dict[str, Any]:
+def scan_target(target_path: str | Path, allowed_root: Path | None = None) -> dict[str, Any]:
     """Scan a file or directory of MCP JSON configs and return a deterministic security report."""
     target = Path(target_path).resolve()
     if not target.exists():
         raise FileNotFoundError(f"Target does not exist: {target}")
 
-    files = _collect_json_files(target)
+    files = _collect_json_files(target, allowed_root=allowed_root)
     all_findings: list[dict[str, Any]] = []
     files_scanned = 0
     parse_errors: list[str] = []
@@ -365,7 +460,15 @@ def scan_target(target_path: str | Path) -> dict[str, Any]:
         severity_counts[sev] = severity_counts.get(sev, 0) + 1
 
     blocked = severity_counts["CRITICAL"] > 0 or severity_counts["HIGH"] > 0
-    verdict = "FAIL_BLOCKED" if blocked else ("WARN_REVIEW" if severity_counts["MEDIUM"] > 0 else "PASS_CLEAN")
+    if files_scanned == 0 and parse_errors:
+        verdict = "FAIL_PARSE_ERROR"
+    elif blocked:
+        verdict = "FAIL_BLOCKED"
+    elif severity_counts["MEDIUM"] > 0:
+        verdict = "WARN_REVIEW"
+    else:
+        verdict = "PASS_CLEAN"
+
     return {
         "schema_version": "1.0.0",
         "tool": "mcpguard-core",
