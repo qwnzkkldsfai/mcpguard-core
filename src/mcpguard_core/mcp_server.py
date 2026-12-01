@@ -180,6 +180,10 @@ def serve_stdio(
     base_root: Path | None = None,
 ) -> int:
     """Serve line-delimited JSON-RPC 2.0 MCP requests on stdio."""
+    if in_stream is None and hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if out_stream is None and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="strict")
     reader = in_stream or sys.stdin
     writer = out_stream or sys.stdout
     for raw_line in reader:
@@ -195,6 +199,6 @@ def serve_stdio(
         else:
             resp = handle_mcp_request(req, base_root=base_root)
         if resp is not None:
-            writer.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            writer.write(json.dumps(resp, ensure_ascii=True) + "\n")
             writer.flush()
     return 0

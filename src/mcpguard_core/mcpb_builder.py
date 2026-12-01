@@ -60,7 +60,19 @@ def build_mcpb(
             "mcp_config": {
                 "command": "python3",
                 "args": ["${__dirname}/server/main.py"],
+                "env": {"PYTHONUNBUFFERED": "1"},
+                "platform_overrides": {
+                    "win32": {
+                        "command": "python",
+                        "args": ["${__dirname}/server/main.py"],
+                        "env": {"PYTHONUNBUFFERED": "1"},
+                    }
+                },
             },
+        },
+        "compatibility": {
+            "platforms": ["darwin", "win32", "linux"],
+            "runtimes": {"python": ">=3.11 <4"},
         },
     }
 

@@ -399,6 +399,10 @@ def test_registry_manifests_mcpb_and_clean_wheel_install(tmp_path: Path, monkeyp
     assert built["sha256"] == server["packages"][0]["fileSha256"]
     oci_pkg = next(p for p in server["packages"] if p.get("registryType") == "oci")
     assert oci_pkg["identifier"] == f"ghcr.io/qwnzkkldsfai/mcpguard-core:{__version__}"
+    import zipfile as _zf
+    with _zf.ZipFile(built["mcpb_path"]) as zf:
+        manifest_obj = json.loads(zf.read("manifest.json").decode("utf-8"))
+    assert manifest_obj["server"]["mcp_config"]["platform_overrides"]["win32"]["command"] == "python"
 
     # Build wheel cleanly via _pep517 and run dual aliases in an isolated clean venv
     monkeypatch.chdir(ROOT)
