@@ -24,7 +24,24 @@ SKIP_DIRS = {
     "build",
     ".worktrees",
 }
-SKIP_SUFFIXES = {".pyc", ".pyo", ".pyd"}
+SKIP_FILES = {
+    "audit_receipt.json",
+    ".ds_store",
+    "thumbs.db",
+    "desktop.ini",
+}
+SKIP_SUFFIXES = {".pyc", ".pyo", ".pyd", ".bak", ".orig", ".tmp"}
+
+
+def _should_skip_item(item: Path, base: Path) -> bool:
+    """Return True if an artifact/cache/junk path should be excluded from distribution archives."""
+    rel_parts = item.relative_to(base).parts
+    if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel_parts):
+        return True
+    name_low = item.name.lower()
+    if name_low in SKIP_FILES or name_low.endswith(".audit_receipt.json"):
+        return True
+    return item.suffix.lower() in SKIP_SUFFIXES
 
 
 def _normalize_md_body(text: str) -> str:
@@ -256,7 +273,7 @@ def build_wheel(
     entries: list[tuple[str, bytes]] = []
     pkg_src = Path("src") / "mcpguard_core"
     for p in sorted(pkg_src.rglob("*")):
-        if not p.is_file() or any(part in SKIP_DIRS for part in p.parts) or p.suffix.lower() in SKIP_SUFFIXES:
+        if not p.is_file() or _should_skip_item(p, Path("src")):
             continue
         entries.append((p.relative_to(Path("src")).as_posix(), p.read_bytes()))
 
@@ -315,12 +332,7 @@ def build_sdist(
         info.size = len(metadata_bytes)
         tf.addfile(info, io.BytesIO(metadata_bytes))
         for item in sorted(root.rglob("*")):
-            if not item.is_file():
-                continue
-            rel_parts = item.relative_to(root).parts
-            if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel_parts):
-                continue
-            if item.suffix.lower() in SKIP_SUFFIXES:
+            if not item.is_file() or _should_skip_item(item, root):
                 continue
             arcname = f"{top_dir}/{item.relative_to(root).as_posix()}"
             tf.add(item, arcname=arcname)

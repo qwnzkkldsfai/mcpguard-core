@@ -15,7 +15,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/qwnzkkldsfai/mcpguard-core/releases/download/v0.1.4/mcpguard-core-mcp-0.1.4.mcpb",
       "version": "0.1.4",
-      "fileSha256": "3e3d8e4d478818e130086205c70836c130502226d80655dd358b888c791cbd6b",
+      "fileSha256": "3d2cdeed465cdfdf3d1ecc454ac363617f52fe391538949163b671d9d4477951",
       "transport": {
         "type": "stdio"
       }

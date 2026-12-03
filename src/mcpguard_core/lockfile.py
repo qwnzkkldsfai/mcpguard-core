@@ -60,6 +60,7 @@ def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
         for key in ("url", "endpoint", "sseUrl", "serverUrl", "baseUrl")
         if isinstance(srv_obj.get(key), str) and srv_obj[key].strip()
     }
+    schema_raw = srv_obj.get("inputSchema") if isinstance(srv_obj.get("inputSchema"), dict) else None
 
     return {
         "command": str(srv_obj.get("command") or ""),
@@ -68,6 +69,7 @@ def _pin_server(srv_obj: dict[str, Any]) -> dict[str, Any]:
         "description_sha256": _sha256_canonical(str(srv_obj.get("description") or "")),
         "env_sha256": env_hashes,
         "headers_sha256": header_hashes,
+        "input_schema_sha256": _sha256_canonical(schema_raw),
         "tools_sha256": _sha256_canonical(pinned_tools_seq),
     }
 
@@ -182,6 +184,7 @@ def verify_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str,
             drifts.append({"type": "SERVER_REMOVED", "target": name, "detail": "Pinned MCP server disappeared."})
         else:
             e_s, c_s = exp_servers[name], cur_servers[name]
+            empty_schema_hash = _sha256_canonical(None)
             for field, drift_type in (
                 ("command", "COMMAND_DRIFT"),
                 ("args_sha256", "ARGS_DRIFT"),
@@ -189,9 +192,15 @@ def verify_lockfile(config_path: str | Path, lock_path: str | Path) -> dict[str,
                 ("description_sha256", "DESCRIPTION_RUG_PULL"),
                 ("env_sha256", "ENV_DRIFT"),
                 ("headers_sha256", "HEADERS_DRIFT"),
+                ("input_schema_sha256", "SCHEMA_RUG_PULL"),
                 ("tools_sha256", "TOOL_MUTATION"),
             ):
-                if e_s.get(field) != c_s.get(field):
+                e_val = (
+                    empty_schema_hash
+                    if field == "input_schema_sha256" and field not in e_s
+                    else e_s.get(field)
+                )
+                if e_val != c_s.get(field):
                     drifts.append(
                         {"type": drift_type, "target": f"mcpServers.{name}.{field}", "detail": f"Pinned '{field}' mismatch."}
                     )

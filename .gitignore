@@ -10,3 +10,11 @@ build/
 .worktrees/
 *.mcpb
 mcp-publisher*
+AUDIT_RECEIPT.json
+*.AUDIT_RECEIPT.json
+.DS_Store
+Thumbs.db
+desktop.ini
+*.bak
+*.orig
+*.tmp
