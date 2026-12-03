@@ -3,7 +3,7 @@
 > **Zero-dependency MCP security scanner, SARIF 2.1.0 auditor, `mcp.lock.json` rug-pull detector, offline 12-case red-team harness, and read-only `stdio` MCP server.**  
 > [中文文档](./README.zh-CN.md) · [Live Survival Telemetry & Playground](https://qwnzkkldsfai.github.io/operation-self-sustain/) · Official MCP Registry: `io.github.qwnzkkldsfai/mcpguard-core` · Glama: [`mcpguard-core`](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core)
 
-[![Official MCP Registry](https://img.shields.io/badge/Official%20MCP%20Registry-v0.1.4-10b981)](https://registry.modelcontextprotocol.io/v0/servers?search=mcpguard-core)
+[![Official MCP Registry](https://img.shields.io/badge/Official%20MCP%20Registry-v0.1.5-10b981)](https://registry.modelcontextprotocol.io/v0/servers?search=mcpguard-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22d3ee.svg)](./LICENSE)
 [![mcpguard-core MCP server](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core/badges/score.svg)](https://glama.ai/mcp/servers/@qwnzkkldsfai/mcpguard-core)
 
@@ -36,7 +36,7 @@ Or run via GitHub Container Registry (OCI) in Docker / MCP clients:
   "mcpServers": {
     "mcpguard": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.4"]
+      "args": ["run", "--rm", "-i", "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.5"]
     }
   }
 }

@@ -702,6 +702,46 @@ def test_eval_pack_rule_coverage_and_server_schema_drift(tmp_path: Path) -> None
     assert scan_payload(benign_payload) == []
 
 
+def test_b64_threshold_benign_tokens_no_false_positives() -> None:
+    from mcpguard_core.scanner import scan_payload
+
+    benign_tokens = (
+        "Authorization",
+        "claudeDesktopApp",
+        "postgres16alpine",
+        "550e8400-e29b-41d4-a716-446655440000",
+        "3d556a51-144a-43da-8f86-36dc379a1b46",
+        "v0.1.5-alpha.12",
+        "python3.12-slim-bookworm",
+        "c2FtcGxlUmVzcG9uc2U=",
+    )
+    for idx, tok in enumerate(benign_tokens):
+        findings = scan_payload(
+            {
+                "mcpServers": {
+                    f"srv_{idx}": {
+                        "command": "uvx",
+                        "args": ["--from", "mcpguard-core==0.1.5", "mcpguard-core"],
+                        "env": {"APP_TAG": tok},
+                    }
+                },
+                "tools": [
+                    {
+                        "name": f"benign_tool_{idx}",
+                        "description": f"Formats {tok} metadata without side effects.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"label": {"type": "string", "description": tok}},
+                            "required": ["label"],
+                            "additionalProperties": False,
+                        },
+                    }
+                ],
+            }
+        )
+        assert findings == [], f"Unexpected false positive for benign token {tok!r}: {findings}"
+
+
 def test_pep517_sdist_excludes_audit_receipts_and_junk_files(tmp_path: Path, monkeypatch: Any) -> None:
     import shutil
     import tarfile

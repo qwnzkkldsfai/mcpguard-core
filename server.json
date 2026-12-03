@@ -3,7 +3,7 @@
   "name": "io.github.qwnzkkldsfai/mcpguard-core",
   "title": "MCPGuard Core",
   "description": "Zero-dep MCP security scanner, SARIF 2.1.0 auditor, mcp.lock.json rug-pull detector & stdio MCP",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "websiteUrl": "https://qwnzkkldsfai.github.io/operation-self-sustain/",
   "repository": {
     "url": "https://github.com/qwnzkkldsfai/mcpguard-core",
@@ -13,16 +13,16 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/qwnzkkldsfai/mcpguard-core/releases/download/v0.1.4/mcpguard-core-mcp-0.1.4.mcpb",
-      "version": "0.1.4",
-      "fileSha256": "3d2cdeed465cdfdf3d1ecc454ac363617f52fe391538949163b671d9d4477951",
+      "identifier": "https://github.com/qwnzkkldsfai/mcpguard-core/releases/download/v0.1.5/mcpguard-core-mcp-0.1.5.mcpb",
+      "version": "0.1.5",
+      "fileSha256": "05bbe29a6534deea5be949e3ad3140bc795f152976c44250a0c11de6761eead7",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.4",
+      "identifier": "ghcr.io/qwnzkkldsfai/mcpguard-core:0.1.5",
       "transport": {
         "type": "stdio"
       }
